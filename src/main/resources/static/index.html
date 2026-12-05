@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MyTube</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<main>
+  <div class="tabs" id="tabs">
+    <button class="btn" data-tab="latest">Latest</button>
+    <button class="btn" data-tab="trending">Trending</button>
+    <button class="btn" data-tab="subs" id="subsTab">Subscriptions</button>
+  </div>
+  <div class="grid" id="grid"></div>
+</main>
+
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const grid = document.getElementById('grid');
+    const q = new URLSearchParams(location.search).get('q');
+    if (!Auth.token) document.getElementById('subsTab').remove();
+
+    async function load(tab) {
+      document.querySelectorAll('#tabs .btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      grid.innerHTML = '<p class="muted">Loading…</p>';
+      try {
+        if (tab === 'trending') renderGrid(grid, await api('/api/videos/trending'));
+        else if (tab === 'subs') renderGrid(grid, await api('/api/videos/feed/subscriptions'),
+            'Subscribe to channels to see their videos here.');
+        else renderGrid(grid, await api('/api/videos'), 'No videos yet — be the first to upload!');
+      } catch (e) { showError(grid, e); }
+    }
+
+    if (q) {
+      document.getElementById('tabs').innerHTML = `<h2>Results for “${esc(q)}”</h2>`;
+      api('/api/videos/search?q=' + encodeURIComponent(q))
+        .then(p => renderGrid(grid, p, 'No videos match your search.'))
+        .catch(e => showError(grid, e));
+    } else {
+      document.querySelectorAll('#tabs .btn').forEach(b => b.onclick = () => load(b.dataset.tab));
+      load('latest');
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+services:
+  oracle:
+    image: gvenzl/oracle-free:23-slim-faststart
+    container_name: mytube-oracle
+    ports:
+      - "1522:1521"
+    environment:
+      ORACLE_PASSWORD: oracle          # password for SYS / SYSTEM
+      APP_USER: mytube                 # schema the app uses
+      APP_USER_PASSWORD: mytube
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  oracle-data:

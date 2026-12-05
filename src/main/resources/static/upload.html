@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload · MyTube</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<main>
+  <form class="panel" id="form">
+    <h1>Upload video</h1>
+
+    <label>Video file (mp4 / webm)</label>
+    <input type="file" id="file" accept="video/*" required>
+
+    <label>Title</label>
+    <input type="text" id="title" maxlength="200" required>
+
+    <label>Description</label>
+    <textarea id="description" maxlength="5000"></textarea>
+
+    <label>Thumbnail (optional)</label>
+    <input type="file" id="thumbnail" accept="image/*">
+
+    <label>Visibility</label>
+    <select id="visibility">
+      <option value="PUBLIC">Public — everyone can find it</option>
+      <option value="UNLISTED">Unlisted — only people with the link</option>
+      <option value="PRIVATE">Private — only you</option>
+    </select>
+
+    <progress id="progress" value="0" max="100" hidden></progress>
+    <div id="msg"></div>
+    <button class="btn primary" id="submit">Upload</button>
+  </form>
+</main>
+
+<script>
+  Auth.require();
+  document.addEventListener('DOMContentLoaded', () => {
+    const $ = id => document.getElementById(id);
+
+    // Pre-fill the title from the file name
+    $('file').onchange = () => {
+      const f = $('file').files[0];
+      if (f && !$('title').value) $('title').value = f.name.replace(/\.[^.]+$/, '');
+    };
+
+    $('form').onsubmit = (e) => {
+      e.preventDefault();
+      const form = new FormData();
+      form.append('file', $('file').files[0]);
+      if ($('thumbnail').files[0]) form.append('thumbnail', $('thumbnail').files[0]);
+      form.append('title', $('title').value);
+      form.append('description', $('description').value);
+      form.append('visibility', $('visibility').value);
+
+      // XMLHttpRequest instead of fetch so we can show upload progress
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/videos');
+      xhr.setRequestHeader('Authorization', 'Bearer ' + Auth.token);
+      xhr.upload.onprogress = ev => { if (ev.lengthComputable) $('progress').value = ev.loaded / ev.total * 100; };
+      xhr.onload = () => {
+        let data = null;
+        try { data = JSON.parse(xhr.responseText); } catch {}
+        if (xhr.status === 201) location.href = '/watch.html?v=' + data.id;
+        else { showError($('msg'), new Error(data?.message || 'Upload failed (' + xhr.status + ')')); reset(); }
+      };
+      xhr.onerror = () => { showError($('msg'), new Error('Network error')); reset(); };
+
+      $('submit').disabled = true;
+      $('progress').hidden = false;
+      $('msg').innerHTML = '';
+      xhr.send(form);
+    };
+
+    function reset() { $('submit').disabled = false; $('progress').hidden = true; $('progress').value = 0; }
+  });
+</script>
+</body>
+</html>

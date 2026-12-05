@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MyTube</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<main>
+  <div class="watch">
+    <section id="main"><p class="muted">Loading…</p></section>
+    <aside>
+      <div class="side-list" id="side"></div>
+    </aside>
+  </div>
+</main>
+
+<script>
+  document.addEventListener('DOMContentLoaded', async () => {
+    const id = new URLSearchParams(location.search).get('v');
+    const main = document.getElementById('main');
+    const me = Auth.user;
+    let v;
+
+    try {
+      v = await api('/api/videos/' + id);
+    } catch (e) { return showError(main, e); }
+    document.title = v.title + ' · MyTube';
+
+    main.innerHTML = `
+      <video class="player" controls autoplay src="${esc(withToken(v.streamUrl))}"
+             ${v.thumbnailUrl ? `poster="${esc(withToken(v.thumbnailUrl))}"` : ''}></video>
+      <div class="video-title">${esc(v.title)}</div>
+      <div class="meta-row">
+        <div class="channel-row">
+          <a href="/channel.html?u=${encodeURIComponent(v.channel.username)}">${avatar(v.channel.channelName)}</a>
+          <div>
+            <a class="name" href="/channel.html?u=${encodeURIComponent(v.channel.username)}">${esc(v.channel.channelName)}</a>
+            <div class="muted" id="subCount">${formatCount(v.subscriberCount)} subscribers</div>
+          </div>
+          ${v.mine ? '' : `<button class="btn ${v.subscribed ? '' : 'primary'}" id="subBtn">${v.subscribed ? 'Subscribed' : 'Subscribe'}</button>`}
+        </div>
+        <div class="actions">
+          <button class="btn" id="likeBtn"></button>
+          <button class="btn" id="dislikeBtn"></button>
+          ${v.mine ? '<button class="btn" id="deleteBtn">🗑 Delete</button>' : ''}
+        </div>
+      </div>
+      <div class="desc">
+        <b>${formatCount(v.viewCount)} views · ${timeAgo(v.createdAt)}${v.visibility !== 'PUBLIC' ? ' · ' + v.visibility.toLowerCase() : ''}</b>${esc(v.description || '')}
+      </div>
+      <div class="comments">
+        <h3 id="commentCount">${v.commentCount} comments</h3>
+        ${me ? `<form class="comment-form" id="commentForm">${avatar(me.channelName)}
+                  <input id="commentInput" placeholder="Add a comment…" maxlength="2000">
+                  <button class="btn primary">Comment</button></form>`
+             : `<p class="muted"><a href="/login.html?next=${encodeURIComponent(location.pathname + location.search)}" style="color:var(--link)">Sign in</a> to comment.</p>`}
+        <div id="commentList"></div>
+      </div>`;
+
+    // ----- Likes -----
+    let reaction = { likeCount: v.likeCount, dislikeCount: v.dislikeCount, myReaction: v.myReaction };
+    const likeBtn = document.getElementById('likeBtn'), dislikeBtn = document.getElementById('dislikeBtn');
+    function paintReaction() {
+      likeBtn.innerHTML = '👍 ' + formatCount(reaction.likeCount);
+      dislikeBtn.innerHTML = '👎 ' + formatCount(reaction.dislikeCount);
+      likeBtn.classList.toggle('active', reaction.myReaction === 'LIKE');
+      dislikeBtn.classList.toggle('active', reaction.myReaction === 'DISLIKE');
+    }
+    async function react(type) {
+      if (!Auth.token) return Auth.require();
+      const next = reaction.myReaction === type ? 'NONE' : type;
+      try { reaction = await api(`/api/videos/${id}/reaction`, { method: 'POST', body: { type: next } }); paintReaction(); }
+      catch (e) { alert(e.message); }
+    }
+    likeBtn.onclick = () => react('LIKE');
+    dislikeBtn.onclick = () => react('DISLIKE');
+    paintReaction();
+
+    // ----- Subscribe -----
+    const subBtn = document.getElementById('subBtn');
+    if (subBtn) subBtn.onclick = async () => {
+      if (!Auth.token) return Auth.require();
+      const res = await api(`/api/channels/${encodeURIComponent(v.channel.username)}/subscribe`,
+        { method: v.subscribed ? 'DELETE' : 'POST' });
+      v.subscribed = res.subscribed;
+      subBtn.textContent = v.subscribed ? 'Subscribed' : 'Subscribe';
+      subBtn.classList.toggle('primary', !v.subscribed);
+      document.getElementById('subCount').textContent = formatCount(res.subscriberCount) + ' subscribers';
+    };
+
+    // ----- Delete -----
+    const deleteBtn = document.getElementById('deleteBtn');
+    if (deleteBtn) deleteBtn.onclick = async () => {
+      if (!confirm('Delete this video permanently?')) return;
+      await api('/api/videos/' + id, { method: 'DELETE' });
+      location.href = '/channel.html?u=' + encodeURIComponent(me.username);
+    };
+
+    // ----- Comments -----
+    const list = document.getElementById('commentList');
+    let commentTotal = v.commentCount;
+    function commentHtml(c) {
+      const canDelete = me && (me.id === c.user.id || v.mine);
+      return `<div class="comment" data-id="${c.id}">
+        ${avatar(c.user.channelName)}
+        <div>
+          <div class="who">@${esc(c.user.username)} <span class="muted">${timeAgo(c.createdAt)}</span>
+            ${canDelete ? `<button class="del" data-del="${c.id}">delete</button>` : ''}</div>
+          <div>${esc(c.content)}</div>
+        </div></div>`;
+    }
+    function setCount(n) { commentTotal = n; document.getElementById('commentCount').textContent = n + ' comments'; }
+
+    api(`/api/videos/${id}/comments?size=100`).then(p => list.innerHTML = p.content.map(commentHtml).join(''));
+
+    list.onclick = async (e) => {
+      const cid = e.target.dataset.del;
+      if (!cid) return;
+      await api('/api/comments/' + cid, { method: 'DELETE' });
+      list.querySelector(`[data-id="${cid}"]`).remove();
+      setCount(commentTotal - 1);
+    };
+
+    const form = document.getElementById('commentForm');
+    if (form) form.onsubmit = async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('commentInput');
+      if (!input.value.trim()) return;
+      try {
+        const c = await api(`/api/videos/${id}/comments`, { method: 'POST', body: { content: input.value } });
+        list.insertAdjacentHTML('afterbegin', commentHtml(c));
+        input.value = '';
+        setCount(commentTotal + 1);
+      } catch (err) { alert(err.message); }
+    };
+
+    // ----- Up next (sidebar) -----
+    api('/api/videos?size=15').then(p => {
+      document.getElementById('side').innerHTML = p.content.filter(x => x.id !== v.id).map(x => `
+        <a class="side-item" href="/watch.html?v=${x.id}">
+          <div class="thumb">${x.thumbnailUrl ? `<img src="${esc(x.thumbnailUrl)}" alt="">` : '<div class="thumb-placeholder">▶</div>'}</div>
+          <div><div class="t">${esc(x.title)}</div>
+            <div class="muted">${esc(x.channel.channelName)}</div>
+            <div class="muted">${formatCount(x.viewCount)} views · ${timeAgo(x.createdAt)}</div></div>
+        </a>`).join('');
+    });
+  });
+</script>
+</body>
+</html>
