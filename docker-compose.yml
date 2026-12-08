@@ -16,5 +16,20 @@ services:
       timeout: 5s
       retries: 30
 
+  app:
+    build: .
+    container_name: mytube-app
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:oracle:thin:@oracle:1521/FREEPDB1
+      SPRING_DATASOURCE_USERNAME: mytube
+      SPRING_DATASOURCE_PASSWORD: mytube
+    volumes:
+      - ./uploads:/app/uploads
+    depends_on:
+      oracle:
+        condition: service_healthy
+
 volumes:
   oracle-data:
